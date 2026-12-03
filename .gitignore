@@ -25,4 +25,4 @@ pnpm-debug.log*
 Thumbs.db
 
 # Antigravity / agent files
-.agents/
+.agents/.build-check/

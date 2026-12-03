@@ -1,5 +1,6 @@
 import logging
 import os
+import tempfile
 from PIL import Image, ImageEnhance, ImageFilter
 import pytesseract
 
@@ -59,3 +60,15 @@ def extract_text_from_file(file_path: str) -> str:
             return ""
 
     return ""
+
+
+def extract_text_from_bytes(content: bytes, extension: str) -> str:
+    """Run OCR before a private upload is sent to durable object storage."""
+    with tempfile.NamedTemporaryFile(suffix=extension, delete=False) as temp_file:
+        temp_file.write(content)
+        temp_path = temp_file.name
+    try:
+        return extract_text_from_file(temp_path)
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)

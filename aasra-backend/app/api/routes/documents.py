@@ -1,20 +1,19 @@
 """Document upload and retrieval routes.
 Every document access is audit-logged. Accepts PDF, JPG, PNG only."""
-import os
-import uuid
 import logging
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
 from sqlalchemy.orm import Session
 from typing import List
 
 from app.database import get_db
-from app.config import get_settings
 from app.models.user import User
 from app.models.case import Case
 from app.models.document import Document
 from app.models.audit_log import AuditLog
 from app.schemas.document import DocumentResponse
 from app.api.routes.auth import get_current_user
+from app.services.ocr_service import extract_text_from_bytes
+from app.services.storage_service import StorageError, store_document
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["documents"])
@@ -60,24 +59,27 @@ async def upload_document(
             detail=f"File type '{content_type}' not allowed. Accepted: PDF, JPG, PNG",
         )
 
-    # Save file
-    settings = get_settings()
+    # Extract text before storing the original document in private durable storage.
     ext = ALLOWED_TYPES[content_type]
-    filename = f"{uuid.uuid4()}{ext}"
-    upload_dir = os.path.abspath(settings.UPLOAD_DIR)
-    os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, filename)
-
     content = await file.read()
-    with open(file_path, "wb") as f:
-        f.write(content)
+    extracted_text = extract_text_from_bytes(content, ext)
+    try:
+        file_url = store_document(content, ext, content_type)
+    except StorageError as error:
+        logger.exception("Document storage failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        )
 
     # Create document record
     doc = Document(
         case_id=case_id,
         document_type=document_type,
-        file_url=file_path,
+        file_url=file_url,
         uploaded_by=current_user.id,
+        extracted_text=extracted_text or None,
+        verification_status="analyzed" if extracted_text else "ocr_pending",
     )
     db.add(doc)
     db.flush()
