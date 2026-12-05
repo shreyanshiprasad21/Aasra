@@ -23,7 +23,10 @@ config = context.config
 if settings.USE_SQLITE:
     config.set_main_option("sqlalchemy.url", settings.SQLITE_URL)
 else:
-    config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+    config.set_main_option(
+        "sqlalchemy.url",
+        settings.DATABASE_URL.replace("%", "%%")
+    )
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
